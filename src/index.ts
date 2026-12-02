@@ -7,7 +7,8 @@ import {
   ESCALATION_COOLDOWN_MS, FAILED_COMMAND_COOLDOWN_MS, clearAlerts, hasOpenAlerts,
   recentlyFailed, recentlySucceeded, recordResult, shouldAlert,
 } from './memory';
-import { notify, notifyIncident, requestApproval } from './telegram/bot';
+import { notify, notifyIncident, notifySecurity, requestApproval } from './telegram/bot';
+import { startSecurityWatch } from './security';
 import { Diagnosis, diagnosisKey, formatTelegram, investigate, restartCanHelp, saveIncident } from './diagnose';
 import { isOneOffJob } from './rules/containers';
 import { startWebhookServer } from './webhook/server';
@@ -288,6 +289,7 @@ async function start(): Promise<void> {
   startBackupScheduler();
   startCloudHeartbeat();
   startReportScheduler(notify);
+  startSecurityWatch({ alert: notifySecurity, text: notify });
 
   await notify(`🟢 *VigilOps ${currentVersion()} started* — I am watching your server.`);
 

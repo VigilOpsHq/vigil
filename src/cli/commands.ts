@@ -614,6 +614,7 @@ COMMANDS:
   memory              Show memory usage
   health              Run health checks
   report [last|YYYY-MM]  Monthly report: downtime, backups, fixes, alerts
+  security            Look inside every container for signs of a break-in
   apps                List deployable apps
   app add <name> …    Register an app for deploys
   deploy <app>        Deploy an app
@@ -718,8 +719,35 @@ export const reportCommand: CLICommand = {
   },
 };
 
+export const securityCommand: CLICommand = {
+  name: 'security',
+  description: 'Look inside every container for signs of a break-in',
+  usage: 'vigil security',
+  handler: async () => {
+    const { scan, securityPrompt } = await import('../security');
+    console.log('\n🔐 Checking every container for signs of a break-in…\n');
+    const r = await scan();
+    if (!r.hostProcesses) {
+      console.log('   ⚠️  Host processes are not visible here, so programs running from memory go unseen.');
+      console.log('      Add `pid: host` to Vigil\'s docker-compose.yml.\n');
+    }
+    if (r.hits.length === 0) {
+      console.log(`   ✅ No signs of a break-in in ${r.scanned} containers.\n`);
+      return;
+    }
+    for (const { incident: i } of r.hits) {
+      console.log(`   ${i.severity === 'high' ? '🚨' : '⚠️ '} ${i.container}  (${i.image})`);
+      for (const f of i.findings) console.log(`      • ${f.title}\n        ${f.detail.slice(0, 200)}`);
+      console.log('');
+    }
+    console.log('   The running watch keeps evidence and offers Quarantine in Telegram.');
+    console.log(`   For your coding agent:\n\n${securityPrompt(r.hits[0].incident).split('\n').map((l) => `      ${l}`).join('\n')}\n`);
+  },
+};
+
 export const commands: CLICommand[] = [
   reportCommand,
+  securityCommand,
   diagnoseCommand,
   incidentsCommand,
   statusCommand,

@@ -19,6 +19,7 @@ Three jobs, one container: **keep it running**, **keep it recoverable**, **keep 
 - **Fixes the usual problems:** restarts stopped containers, clears old Docker images when the disk fills up, restarts apps whose health check fails
 - **Backs up databases:** Postgres, MySQL/MariaDB and MongoDB, on a schedule, with copies off the server and restores that take a safety backup first
 - **Proves the backup works:** `vigil restore test` loads it into a throwaway container and checks the tables and rows actually arrived
+- **Notices a break-in:** every 5 minutes it looks inside each container for the signs a real one left on a watched server — a crypto-miner disguised as the kernel thread `[kswapd0]`, a program running from memory, a replaced crontab, programs dropped in `/tmp` or `/`, reverse shells, a web server downloading files. It keeps the evidence and sends one alert with **Quarantine** (stop it, keep it for inspection) and a **Fix prompt** for patching the app. `vigil security` or `/security` checks now
 - **Reports every month:** on the 1st, a breakdown of the month before in Telegram — uptime and outages per site, container and proxy, backups done and failed, fixes run, alerts sent, deploys. `/report` shows the month so far
 - **Has an undo:** `vigil undo` reverses the last deploy or restore
 - **Runs from Telegram:** status, backups, restores, deploys and updates from your phone
@@ -51,12 +52,15 @@ vigil backup schedule myapp-postgres daily 02:00   # and every night
 vigil backups                                      # list backups
 vigil restore <file>                               # restore (safety backup taken first)
 vigil report last                                  # what happened last month
+vigil security                                     # any sign of a break-in?
 vigil update                                       # update VigilOps
 ```
 
-The same things work from Telegram: `/status`, `/diagnose myapp`, `/incidents`, `/backup myapp-postgres`, `/backups`, `/restore <file>`, `/report`, `/update`.
+The same things work from Telegram: `/status`, `/diagnose myapp`, `/incidents`, `/backup myapp-postgres`, `/backups`, `/restore <file>`, `/report`, `/security`, `/update`.
 
 Several servers can share one Telegram chat: every message starts with the server's name (its hostname, or `VIGIL_SERVER_NAME` in `.env`). Each server still needs its own bot token, since Telegram lets only one copy poll a bot.
+
+The security watch is on by default. `SECURITY_AUTO_QUARANTINE=true` lets it stop a container on its own when the sign is unmistakable (a disguised process, a program running from memory, a miner); otherwise it asks. Paths an app legitimately writes can be allowed with `SECURITY_IGNORE_PATHS=app:/data`, containers skipped with `SECURITY_IGNORE_CONTAINERS`. Seeing programs that run from memory needs `pid: host` in Vigil's `docker-compose.yml`, which the install script sets up; older installs get it by running the install script again.
 
 ## Use it from your editor
 

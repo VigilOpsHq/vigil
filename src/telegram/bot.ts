@@ -91,6 +91,56 @@ export async function notifyIncident(htmlText: string, incidentId: string): Prom
   }
 }
 
+/** A security alert (already HTML): Quarantine, when it is still running, and a fix prompt. */
+export async function notifySecurity(htmlText: string, incidentId: string, container: string, offerQuarantine: boolean): Promise<void> {
+  if (!telegramEnabled) return;
+  const buttons = [
+    ...(offerQuarantine ? [{ text: `🛑 Quarantine ${container}`.slice(0, 60), callback_data: `quarantine:${incidentId}` }] : []),
+    { text: '🧑‍💻 Fix prompt', callback_data: `secprompt:${incidentId}` },
+  ];
+  try {
+    await bot.sendMessage(CHAT_ID, withServer(htmlText), {
+      parse_mode: 'HTML', disable_web_page_preview: true, reply_markup: { inline_keyboard: [buttons] },
+    });
+  } catch (err) {
+    error('Failed to send security alert to Telegram', err);
+  }
+}
+
+async function sendSecurityPrompt(incidentId: string): Promise<void> {
+  const { loadSecurityIncident, securityPrompt } = await import('../security');
+  const i = loadSecurityIncident(incidentId);
+  if (!i) {
+    await notify(`Security incident \`${incidentId}\` is no longer stored on this server.`);
+    return;
+  }
+  try {
+    await bot.sendDocument(CHAT_ID, Buffer.from(securityPrompt(i), 'utf8'), {},
+      { filename: `vigil-security-${i.container}-${i.id}.md`, contentType: 'text/markdown' });
+    await notify(`Paste into Cursor, Claude Code or Copilot chat, in the repository of \`${i.container}\`.`);
+  } catch (err) {
+    error('Failed to send security prompt', err);
+  }
+}
+
+/** `/security` — scan now and say what was found, without alerting through the watch. */
+async function handleSecurity(): Promise<void> {
+  const { scan, formatAlert } = await import('../security');
+  await notify('🔐 Checking every container for signs of a break-in…');
+  try {
+    const r = await scan();
+    if (r.hits.length === 0) {
+      await notify(`✅ No signs of a break-in in ${r.scanned} containers.${r.hostProcesses ? '' : '\n\nLimited: Vigil cannot see host processes, so programs running from memory go unseen. Add `pid: host` to Vigil\'s docker-compose.yml.'}`);
+      return;
+    }
+    for (const h of r.hits) {
+      await bot.sendMessage(CHAT_ID, withServer(formatAlert(h.incident).replace(/\n\nEvidence kept in[\s\S]*$/, '\n\nThe watch keeps evidence and offers Quarantine when it alerts.')), { parse_mode: 'HTML' });
+    }
+  } catch (err) {
+    await notify(`❌ Security check failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /**
@@ -191,6 +241,7 @@ async function handleHelp(): Promise<void> {
         [{ text: '📊 Status', callback_data: 'cmd:status' }],
         [{ text: '📦 Apps', callback_data: 'cmd:apps' }],
         [{ text: '📈 This month', callback_data: 'cmd:report' }],
+        [{ text: '🔐 Security check', callback_data: 'cmd:security' }],
         [{ text: '❓ Help', callback_data: 'cmd:help' }],
       ],
     },
@@ -324,6 +375,8 @@ bot.onText(/^\/report(?:@\w+)?(?:\s+(last|\d{4}-\d{2}))?\s*$/, (msg, match) => {
   if (fromOwner(msg.chat.id)) void handleReport(match?.[1]);
 });
 
+bot.onText(/^\/security(?:@\w+)?\s*$/, (msg) => { if (fromOwner(msg.chat.id)) void handleSecurity(); });
+
 bot.onText(/^\/incidents(?:@\w+)?\s*$/, (msg) => { if (fromOwner(msg.chat.id)) void handleIncidents(); });
 
 bot.onText(/^\/fixprompt(?:@\w+)?\s+([a-z0-9]+)\s*$/, (msg, match) => {
@@ -389,11 +442,33 @@ bot.on('callback_query', async (query) => {
     else if (id === 'apps') await handleApps();
     else if (id === 'help') await handleHelp();
     else if (id === 'report') await handleReport();
+    else if (id === 'security') await handleSecurity();
     return;
   }
 
   if (prefix === 'fixprompt') {
     await sendFixPrompt(id);
+    return;
+  }
+
+  if (prefix === 'secprompt') {
+    await sendSecurityPrompt(id);
+    return;
+  }
+
+  if (prefix === 'quarantine') {
+    const { loadSecurityIncident, quarantine } = await import('../security');
+    const incident = loadSecurityIncident(id);
+    if (!incident) {
+      await notify(`Security incident \`${id}\` is no longer stored on this server.`);
+      return;
+    }
+    await bot.editMessageReplyMarkup(
+      { inline_keyboard: [[{ text: '🧑‍💻 Fix prompt', callback_data: `secprompt:${id}` }]] },
+      { chat_id: query.message!.chat.id, message_id: query.message!.message_id },
+    ).catch(() => undefined);
+    const r = await quarantine(incident.container, 'operator');
+    await notify(r.message);
     return;
   }
 
