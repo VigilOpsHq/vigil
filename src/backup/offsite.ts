@@ -6,6 +6,7 @@ import { Readable } from 'stream';
 import { S3Client, PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
 import { error } from '../logger';
 import { cloudEnabled, downloadBackup, uploadBackup } from '../cloud';
+import { SERVER_NAME } from '../server-name';
 
 const TELEGRAM_LIMIT_BYTES = 50 * 1024 * 1024;
 
@@ -38,7 +39,7 @@ export async function notifyText(text: string): Promise<void> {
     await fetch(`https://api.telegram.org/bot${tg.token}/sendMessage`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: tg.chatId, text }),
+      body: JSON.stringify({ chat_id: tg.chatId, text: `🖥 ${SERVER_NAME}\n${text}` }),
     });
   } catch (err) {
     error('[backup] Telegram message failed', err);

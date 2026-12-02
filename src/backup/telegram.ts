@@ -2,6 +2,7 @@ import TelegramBot from 'node-telegram-bot-api';
 import crypto from 'crypto';
 import { backupAndNotify, detectDatabase, formatSize, listBackups, restore, restoreTarget } from './engine';
 import { describeSchedule, loadSchedules, removeSchedule, setSchedule } from './schedule';
+import { SERVER_NAME } from '../server-name';
 
 const CHAT_ID = process.env.TELEGRAM_CHAT_ID ?? '';
 const CONFIRM_TTL_MS = 10 * 60 * 1000;
@@ -13,7 +14,7 @@ function errMsg(err: unknown): string {
 }
 
 export function setupBackupCommands(bot: TelegramBot): void {
-  const reply = (text: string) => bot.sendMessage(CHAT_ID, text);
+  const reply = (text: string) => bot.sendMessage(CHAT_ID, `🖥 ${SERVER_NAME}\n${text}`);
 
   const command = (name: string, handler: (args: string[]) => Promise<unknown>) => {
     bot.onText(new RegExp(`^/${name}(?:@\\w+)?(?:\\s+(.+))?$`), async (msg, match) => {

@@ -1,5 +1,6 @@
 import TelegramBot from 'node-telegram-bot-api';
 import { currentVersion, isNewer, latestRelease, ReleaseInfo, startSelfUpdate, startUpdateChecker, takeUpdateResult } from './index';
+import { SERVER_NAME } from '../server-name';
 
 const CHAT_ID = process.env.TELEGRAM_CHAT_ID ?? '';
 
@@ -8,7 +9,7 @@ function errMsg(err: unknown): string {
 }
 
 export function setupUpdateCommands(bot: TelegramBot, enabled = true): void {
-  const reply = (text: string) => bot.sendMessage(CHAT_ID, text);
+  const reply = (text: string) => bot.sendMessage(CHAT_ID, `🖥 ${SERVER_NAME}\n${text}`);
 
   const offerUpdate = (release: ReleaseInfo, current: string) =>
     bot.sendMessage(
