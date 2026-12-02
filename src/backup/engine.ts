@@ -5,6 +5,7 @@ import path from 'path';
 import zlib from 'zlib';
 import { pipeline } from 'stream/promises';
 import { deliverOffsite, fetchFromStorage, notifyText } from './offsite';
+import { recordBackup } from '../report';
 import { record } from '../history';
 import { error } from '../logger';
 
@@ -206,6 +207,7 @@ export async function backup(container: string, database?: string, tag?: string)
 export async function backupAndNotify(container: string, database?: string): Promise<BackupResult> {
   try {
     const r = await backup(container, database);
+    recordBackup(container, true, { bytes: r.sizeBytes });
     const copies = r.offsite.length ? `\nCopies: server disk, ${r.offsite.join(', ')}` : '\nCopies: server disk only';
     await notifyText(
       `✅ Backup done: ${container}\nFile: ${r.file}\nSize: ${formatSize(r.sizeBytes)} in ${Math.round(r.durationMs / 1000)}s${copies}\nRestore: /restore ${r.file}`
@@ -213,6 +215,7 @@ export async function backupAndNotify(container: string, database?: string): Pro
     return r;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
+    recordBackup(container, false, { error: msg });
     await notifyText(`❌ Backup FAILED: ${container}\n${msg}`);
     throw err;
   }

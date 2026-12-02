@@ -613,6 +613,7 @@ COMMANDS:
   disk                Show disk usage
   memory              Show memory usage
   health              Run health checks
+  report [last|YYYY-MM]  Monthly report: downtime, backups, fixes, alerts
   apps                List deployable apps
   app add <name> …    Register an app for deploys
   deploy <app>        Deploy an app
@@ -698,7 +699,27 @@ export const incidentsCommand: CLICommand = {
   },
 };
 
+export const reportCommand: CLICommand = {
+  name: 'report',
+  description: 'Monthly report: downtime, backups, fixes, alerts, deploys',
+  usage: 'vigil report [last | YYYY-MM]   (default: this month so far)',
+  handler: async (args) => {
+    const { formatReport, loadMonth, monthOf, monthName, previousMonth } = await import('../report');
+    const now = new Date();
+    const thisMonth = monthOf(now);
+    const month = !args[0] ? thisMonth : args[0] === 'last' ? previousMonth(thisMonth) : args[0];
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error('Usage: vigil report [last | YYYY-MM]');
+    const s = loadMonth(month);
+    if (!s) {
+      console.log(`No report for ${monthName(month)} — Vigil was not recording on this server then.`);
+      return;
+    }
+    console.log('\n' + formatReport(s, { partial: month === thisMonth, now }).replace(/[*`]/g, '') + '\n');
+  },
+};
+
 export const commands: CLICommand[] = [
+  reportCommand,
   diagnoseCommand,
   incidentsCommand,
   statusCommand,
