@@ -60,7 +60,7 @@ The same things work from Telegram: `/status`, `/diagnose myapp`, `/incidents`, 
 
 Several servers can share one Telegram chat: every message starts with the server's name (its hostname, or `VIGIL_SERVER_NAME` in `.env`). Each server still needs its own bot token, since Telegram lets only one copy poll a bot.
 
-The security watch is on by default. `SECURITY_AUTO_QUARANTINE=true` lets it stop a container on its own when the sign is unmistakable (a disguised process, a program running from memory, a miner); otherwise it asks. Paths an app legitimately writes can be allowed with `SECURITY_IGNORE_PATHS=app:/data`, containers skipped with `SECURITY_IGNORE_CONTAINERS`. Seeing programs that run from memory needs `pid: host` in Vigil's `docker-compose.yml`, which the install script sets up; older installs get it by running the install script again.
+The security watch is on by default. Auto-quarantine lets it stop a container on its own — turn it on with `vigil security auto-quarantine on`, `/autoquarantine on`, or the switch on the VigilOps Cloud dashboard (the most recent change wins; `SECURITY_AUTO_QUARANTINE=true` in `.env` sets the default) — when the sign is unmistakable (a disguised process, a program running from memory, a miner); otherwise it asks. Details: [Noticing a break-in](https://vigilops.cloud/docs/guides/security/). Paths an app legitimately writes can be allowed with `SECURITY_IGNORE_PATHS=app:/data`, containers skipped with `SECURITY_IGNORE_CONTAINERS`. Seeing programs that run from memory needs `pid: host` in Vigil's `docker-compose.yml`, which the install script sets up; older installs get it by running the install script again.
 
 ## Use it from your editor
 

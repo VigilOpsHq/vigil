@@ -615,6 +615,7 @@ COMMANDS:
   health              Run health checks
   report [last|YYYY-MM]  Monthly report: downtime, backups, fixes, alerts
   security            Look inside every container for signs of a break-in
+  security auto-quarantine on|off   Let Vigil stop a broken-into container on its own
   apps                List deployable apps
   app add <name> …    Register an app for deploys
   deploy <app>        Deploy an app
@@ -722,8 +723,26 @@ export const reportCommand: CLICommand = {
 export const securityCommand: CLICommand = {
   name: 'security',
   description: 'Look inside every container for signs of a break-in',
-  usage: 'vigil security',
-  handler: async () => {
+  usage: 'vigil security [auto-quarantine on|off]',
+  handler: async (args) => {
+    if (args[0] === 'auto-quarantine' || args[0] === 'autoquarantine') {
+      const { autoQuarantine, setAutoQuarantine } = await import('../security/settings');
+      const want = args[1]?.toLowerCase();
+      if (want === 'on' || want === 'off') {
+        setAutoQuarantine(want === 'on', 'server');
+        await syncSchedules(); // tells VigilOps Cloud right away, when connected
+        console.log(want === 'on'
+          ? '\n🛑 Auto-quarantine is ON: when Vigil sees an unmistakable break-in (a disguised process, a program running from memory, a miner), it stops the container on its own and keeps it for inspection.\n'
+          : '\n🙋 Auto-quarantine is OFF: Vigil alerts and offers a Quarantine button; you decide.\n');
+        return;
+      }
+      if (want) throw new Error('Usage: vigil security auto-quarantine on|off');
+      const s = autoQuarantine();
+      const from = s.source === 'default' ? 'default (SECURITY_AUTO_QUARANTINE in .env)' : `set ${s.source === 'dashboard' ? 'on the dashboard' : 'on this server'} ${s.changedAt?.slice(0, 16).replace('T', ' ')}`;
+      console.log(`\nAuto-quarantine: ${s.enabled ? 'ON' : 'OFF'} — ${from}\nChange it: vigil security auto-quarantine on|off\n`);
+      return;
+    }
+
     const { scan, securityPrompt } = await import('../security');
     console.log('\n🔐 Checking every container for signs of a break-in…\n');
     const r = await scan();

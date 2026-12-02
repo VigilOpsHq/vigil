@@ -377,6 +377,21 @@ bot.onText(/^\/report(?:@\w+)?(?:\s+(last|\d{4}-\d{2}))?\s*$/, (msg, match) => {
 
 bot.onText(/^\/security(?:@\w+)?\s*$/, (msg) => { if (fromOwner(msg.chat.id)) void handleSecurity(); });
 
+bot.onText(/^\/autoquarantine(?:@\w+)?(?:\s+(on|off))?\s*$/i, async (msg, match) => {
+  if (!fromOwner(msg.chat.id)) return;
+  const { autoQuarantine, setAutoQuarantine } = await import('../security/settings');
+  const want = match?.[1]?.toLowerCase();
+  if (want) {
+    setAutoQuarantine(want === 'on', 'server');
+    const cloud = await import('../cloud');
+    if (cloud.cloudEnabled()) void cloud.heartbeat().catch(() => undefined);
+  }
+  const s = autoQuarantine();
+  await notify(s.enabled
+    ? '🛑 *Auto-quarantine is ON* — an unmistakable break-in (disguised process, program running from memory, miner) gets its container stopped right away and kept for inspection.\nTurn off: `/autoquarantine off`'
+    : '🙋 *Auto-quarantine is OFF* — Vigil alerts with a Quarantine button and you decide.\nTurn on: `/autoquarantine on`');
+});
+
 bot.onText(/^\/incidents(?:@\w+)?\s*$/, (msg) => { if (fromOwner(msg.chat.id)) void handleIncidents(); });
 
 bot.onText(/^\/fixprompt(?:@\w+)?\s+([a-z0-9]+)\s*$/, (msg, match) => {

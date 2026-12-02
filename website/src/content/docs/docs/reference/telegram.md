@@ -13,6 +13,9 @@ Send these to your VigilOps bot. Backup and update commands only respond in the 
 | `/diagnose <container>` | [Find out why a container is failing](/docs/guides/diagnose/) |
 | `/incidents` | Recent incidents and their diagnosis |
 | `/fixprompt <id>` | The prompt for your coding agent, for one incident (same as the **Fix prompt** button) |
+| `/security` | [Look inside every container for signs of a break-in](/docs/guides/security/) |
+| `/autoquarantine [on\|off]` | Show or change [auto-quarantine](/docs/guides/security/#auto-quarantine) |
+| `/report [last\|YYYY-MM]` | [Monthly report](/docs/guides/reports/): this month so far, last month, or any month |
 | `/help` | Buttons for the most-used commands |
 
 ## Backups

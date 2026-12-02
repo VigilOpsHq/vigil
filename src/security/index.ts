@@ -19,6 +19,7 @@ import {
 import { shouldAlert } from '../memory';
 import { log, info, error } from '../logger';
 import { SERVER_NAME } from '../server-name';
+import { autoQuarantine as autoQuarantineSetting } from './settings';
 
 const run = promisify(execFile);
 const docker = async (args: string[], timeout = 30_000): Promise<string> =>
@@ -334,7 +335,7 @@ export interface SecurityNotifier {
 async function scanAndRespond(notify: SecurityNotifier): Promise<void> {
   const result = await scan();
   const repeatMs = minutes('SECURITY_ALERT_REPEAT_MINUTES', 360);
-  const autoQuarantine = /^(1|true|on|yes)$/i.test(process.env.SECURITY_AUTO_QUARANTINE ?? '');
+  const autoQuarantine = autoQuarantineSetting().enabled;
 
   for (const { incident: record, procs, diff } of result.hits) {
     if (!shouldAlert(alertKey(record), repeatMs)) continue;

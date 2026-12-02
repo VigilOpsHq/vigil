@@ -46,11 +46,25 @@ async function limitsFor(env: Env, server: AgentServer) {
 
 export async function heartbeat(ctx: RequestContext): Promise<Response> {
   const server = await authServer(ctx.env, ctx.request);
-  const body = await readJson<{ version?: string; hostname?: string; schedules?: unknown[]; utcOffsetMinutes?: number }>(ctx.request);
+  const body = await readJson<{
+    version?: string; hostname?: string; schedules?: unknown[]; utcOffsetMinutes?: number;
+    settings?: { autoQuarantine?: { enabled?: unknown; changedAt?: unknown } };
+  }>(ctx.request);
 
   const offset = Number.isFinite(body.utcOffsetMinutes) ? Math.max(-840, Math.min(840, Math.round(body.utcOffsetMinutes!))) : 0;
 
-  const previous = await requireDb(ctx.env).prepare('SELECT schedules FROM servers WHERE id = ?').bind(server.id).first<{ schedules: string }>();
+  // Tolerates a database where migration 0003 hasn't run yet: heartbeats must never break.
+  type Previous = { schedules: string; auto_quarantine?: number | null; auto_quarantine_at?: string | null };
+  const db = requireDb(ctx.env);
+  let settingsReady = true;
+  const previous = await db
+    .prepare('SELECT schedules, auto_quarantine, auto_quarantine_at FROM servers WHERE id = ?')
+    .bind(server.id)
+    .first<Previous>()
+    .catch(() => {
+      settingsReady = false;
+      return db.prepare('SELECT schedules FROM servers WHERE id = ?').bind(server.id).first<Previous>();
+    });
   const firstSeen = new Map<string, string>();
   try {
     for (const s of JSON.parse(previous?.schedules || '[]')) firstSeen.set(scheduleKey(s), s.firstSeenAt);
@@ -79,8 +93,37 @@ export async function heartbeat(ctx: RequestContext): Promise<Response> {
     ctx.waitUntil(sendTelegram(ctx.env.CLOUD_TELEGRAM_BOT_TOKEN, server.telegram_chat_id, `🟢 ${server.name} is back online.`));
   }
 
+  const autoQuarantine = settingsReady
+    ? await syncAutoQuarantine(ctx, server.id, previous, body.settings?.autoQuarantine).catch(() => null)
+    : null;
+
   const ent = await limitsFor(ctx.env, server);
-  return json({ server: { id: server.id, name: server.name }, plan: ent.plan, limits: ent.limits });
+  return json({ server: { id: server.id, name: server.name }, plan: ent.plan, limits: ent.limits, settings: { autoQuarantine } });
+}
+
+/**
+ * Auto-quarantine can be changed on the dashboard or on the server (`vigil security
+ * auto-quarantine on|off`). Each change carries its time; the newer one wins and is sent back,
+ * so both sides end up the same.
+ */
+async function syncAutoQuarantine(
+  ctx: RequestContext,
+  serverId: string,
+  stored: { auto_quarantine?: number | null; auto_quarantine_at?: string | null } | null,
+  agent: { enabled?: unknown; changedAt?: unknown } | undefined
+): Promise<{ enabled: boolean; changedAt: string } | null> {
+  const agentAt = agent && typeof agent.enabled === 'boolean' && typeof agent.changedAt === 'string' && !Number.isNaN(Date.parse(agent.changedAt))
+    ? agent.changedAt : null;
+  const storedAt = stored?.auto_quarantine !== null && stored?.auto_quarantine !== undefined ? stored.auto_quarantine_at : null;
+
+  if (agentAt && (!storedAt || Date.parse(agentAt) > Date.parse(storedAt))) {
+    await requireDb(ctx.env)
+      .prepare('UPDATE servers SET auto_quarantine = ?, auto_quarantine_at = ? WHERE id = ?')
+      .bind(agent!.enabled ? 1 : 0, agentAt, serverId)
+      .run();
+    return { enabled: agent!.enabled as boolean, changedAt: agentAt };
+  }
+  return storedAt ? { enabled: Boolean(stored!.auto_quarantine), changedAt: storedAt } : null;
 }
 
 export async function startUpload(ctx: RequestContext): Promise<Response> {

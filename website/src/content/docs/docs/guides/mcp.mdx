@@ -113,6 +113,8 @@ Replace `root@my-server` with your own SSH target. Nothing new is exposed: the c
 - *Which containers restarted today?* — from the audit log
 - *Deploy shopkit* — runs the real deploy, with health check and rollback
 - *Is my last backup any good?* — pair it with [`vigil restore test`](/docs/guides/restore/)
+- *Has anything on this server been broken into?* — runs the security scan, and patches the app if it finds something
+- *How was last month?* — uptime, outages and backups from the monthly report
 
 ## The tools it gets
 
@@ -134,6 +136,8 @@ Replace `root@my-server` with your own SSH target. Nothing new is exposed: the c
 | `diagnose_container` | [Find out why a container is failing](/docs/guides/diagnose/): first error, exit code, changed files, known causes, plus a prompt to fix the code |
 | `list_incidents` | Incidents VigilOps investigated on this server |
 | `get_fix_prompt` | Everything known about an incident, as instructions for fixing the code |
+| `security_scan` | [Look inside every container for signs of a break-in](/docs/guides/security/), with instructions for fixing the app |
+| `get_monthly_report` | [What happened in a month](/docs/guides/reports/): uptime, outages, backups, fixes, security. `format: json` for raw numbers |
 
 Package installs and anything outside the allowlist are refused here, and need a human approval on Telegram.
 

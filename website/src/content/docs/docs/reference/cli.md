@@ -29,6 +29,9 @@ Run `vigil help` on the server for a short version of this page.
 | `vigil disk` | Disk usage |
 | `vigil memory` | Memory usage |
 | `vigil health` | Run the health checks from `HEALTH_CHECK_URLS` |
+| `vigil security` | [Look inside every container for signs of a break-in](/docs/guides/security/) |
+| `vigil security auto-quarantine [on\|off]` | Show or change [auto-quarantine](/docs/guides/security/#auto-quarantine) |
+| `vigil report [last\|YYYY-MM]` | [Monthly report](/docs/guides/reports/): this month so far, last month, or any month |
 
 ## Backups
 

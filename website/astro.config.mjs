@@ -59,6 +59,8 @@ export default defineConfig({
             { label: 'Restoring a backup', slug: 'docs/guides/restore' },
             { label: 'Off-server backup storage', slug: 'docs/guides/offsite-storage' },
             { label: 'Finding out why it broke', slug: 'docs/guides/diagnose' },
+            { label: 'Noticing a break-in', slug: 'docs/guides/security' },
+            { label: 'Monthly report', slug: 'docs/guides/reports' },
             { label: 'Auto-fixes, AI and approvals', slug: 'docs/guides/auto-fixes' },
             { label: 'Deploying apps', slug: 'docs/guides/deploys' },
             { label: 'Updating VigilOps', slug: 'docs/guides/updating' },

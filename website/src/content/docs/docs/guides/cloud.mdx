@@ -82,6 +82,12 @@ VigilOps Cloud checks every 15 minutes:
 
 Schedules are sent to the cloud automatically when you set or change them. Storage and payment warnings also appear at the top of the [dashboard](/app/).
 
+## Settings from the dashboard
+
+Each server on the [dashboard](/app/) has an **Auto-quarantine** switch. When it's on, VigilOps stops a container on its own when it sees an unmistakable break-in, such as a crypto-miner disguised as a kernel thread, and keeps the container for inspection. See [Noticing a break-in](/docs/guides/security/#auto-quarantine).
+
+The switch reaches the server with its next check-in, within 5 minutes. It can also be changed on the server (`vigil security auto-quarantine on|off`) or on Telegram (`/autoquarantine on|off`). The most recent change wins, and the dashboard shows it.
+
 ## Is the Cloud up?
 
 [vigilops.cloud/status](/status/) shows whether the API, backup storage and the 15-minute checks are working, along with any recent incidents. A server that can't reach the cloud keeps backing up to its own disk and uploads later.
