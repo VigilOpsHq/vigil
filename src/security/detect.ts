@@ -21,7 +21,6 @@ export interface Finding {
   severity: Severity;
   title: string;
   detail: string;
-  /** Files worth keeping as evidence. */
   paths?: string[];
   pid?: number;
 }
@@ -30,7 +29,6 @@ export interface Proc {
   pid: number;
   ppid: number;
   user: string;
-  /** Seconds since the process started. */
   etimes: number;
   cpu: number;
   rssKb: number;

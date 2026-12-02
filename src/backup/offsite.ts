@@ -57,11 +57,7 @@ async function sendToTelegram(filePath: string, fileName: string): Promise<boole
   return true;
 }
 
-/**
- * A full cloud only showed up in Vigil's own log ("Copies: server disk only"), so backups
- * quietly stopped leaving the server for days. Tell the operator once a day while it lasts.
- * Each backup can be its own `vigil backup` process, so the once-a-day mark is a file.
- */
+
 async function warnCloudFull(err: unknown): Promise<void> {
   const msg = err instanceof Error ? err.message : String(err);
   if (!/storage full/i.test(msg)) return;
