@@ -374,4 +374,25 @@ export function registerTools(server: McpServer): void {
     }
   );
 
+  server.registerTool(
+    'get_monthly_report',
+    {
+      description: 'What happened to this server in a month: uptime and outages per health-check URL, container and the port-80 proxy; backups done and failed; fixes Vigil ran; approvals; alerts; deploys; disk and memory peaks. Defaults to the current month so far.',
+      inputSchema: {
+        month: z.string().optional().describe('YYYY-MM, or "last" for the previous month. Omit for this month so far.'),
+        format: z.enum(['text', 'json']).optional().describe('text (default) for a readable summary, json for the raw numbers'),
+      },
+    },
+    async ({ month, format }) => {
+      const { formatReport, loadMonth, monthOf, previousMonth } = await import('../report');
+      const now = new Date();
+      const thisMonth = monthOf(now);
+      const m = !month ? thisMonth : month === 'last' ? previousMonth(thisMonth) : month;
+      const s = loadMonth(m);
+      if (!s) return { content: [{ type: 'text', text: `No report for ${m} — Vigil was not recording on this server then.` }] };
+      const text = format === 'json' ? JSON.stringify(s, null, 2) : formatReport(s, { partial: m === thisMonth, now });
+      return { content: [{ type: 'text', text }] };
+    }
+  );
+
 }

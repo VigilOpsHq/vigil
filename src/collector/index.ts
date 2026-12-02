@@ -120,7 +120,10 @@ export async function getNginx(): Promise<NginxStatus> {
   for (let attempt = 1; attempt <= HEALTH_RETRIES; attempt++) {
     if (attempt > 1) await wait(2000);
     try {
-      await axios.get('http://localhost', { timeout: HEALTH_TIMEOUT_MS });
+      // Only "is something answering on port 80?" — so no redirects. Following them turned a
+      // healthy `http://localhost → https://…` redirect into a certificate error for
+      // "localhost" (UNABLE_TO_VERIFY_LEAF_SIGNATURE) and an alert that nginx was down.
+      await axios.get('http://localhost', { timeout: HEALTH_TIMEOUT_MS, maxRedirects: 0, validateStatus: () => true });
       return { running: true };
     } catch (err) {
       if (axios.isAxiosError(err)) {

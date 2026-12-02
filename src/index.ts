@@ -15,6 +15,7 @@ import { startBackupScheduler } from './backup/schedule';
 import { currentVersion, takeUpdateResult } from './update';
 import { startCloudHeartbeat } from './cloud';
 import { log, info, error } from './logger';
+import { recordSnapshot, startReportScheduler } from './report';
 import { RestartHistory, AIDecision, SystemSnapshot } from './types';
 import crypto from 'crypto';
 
@@ -178,6 +179,7 @@ async function loop(): Promise<void> {
 
   try {
     const snapshot = await collect();
+    recordSnapshot(snapshot, POLL_SECONDS * 1000);
     const ruleMatch = evaluate(snapshot, restartHistory);
     const anomalous = hasAnomalies(snapshot);
     let needsEscalation = false;
@@ -285,6 +287,7 @@ async function start(): Promise<void> {
   startWebhookServer();
   startBackupScheduler();
   startCloudHeartbeat();
+  startReportScheduler(notify);
 
   await notify(`🟢 *VigilOps ${currentVersion()} started* — I am watching your server.`);
 

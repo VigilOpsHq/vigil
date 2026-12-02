@@ -4,6 +4,7 @@ import { execute, isSafeCommand } from '../executor';
 import { log, error, info } from '../logger';
 import { setupBackupCommands } from '../backup/telegram';
 import { setupUpdateCommands } from '../update/telegram';
+import { SERVER_NAME } from '../server-name';
 
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN ?? '';
 const CHAT_ID = process.env.TELEGRAM_CHAT_ID ?? '';
@@ -50,6 +51,13 @@ bot.on('polling_error', (err: Error & { code?: string; response?: { statusCode?:
   });
 });
 
+const escapeName = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/** Which server a message is from — several servers can share one chat. */
+export function withServer(html: string): string {
+  return `🖥 <b>${escapeName(SERVER_NAME)}</b>\n${html}`;
+}
+
 function mdToHtml(text: string): string {
   const escaped = text
     .replace(/&/g, '&amp;')
@@ -63,7 +71,7 @@ function mdToHtml(text: string): string {
 export async function notify(message: string): Promise<void> {
   if (!telegramEnabled) return;
   try {
-    await bot.sendMessage(CHAT_ID, mdToHtml(message), { parse_mode: 'HTML', disable_web_page_preview: true });
+    await bot.sendMessage(CHAT_ID, withServer(mdToHtml(message)), { parse_mode: 'HTML', disable_web_page_preview: true });
   } catch (err) {
     error('Failed to send Telegram notification', err);
   }
@@ -73,7 +81,7 @@ export async function notify(message: string): Promise<void> {
 export async function notifyIncident(htmlText: string, incidentId: string): Promise<void> {
   if (!telegramEnabled) return;
   try {
-    await bot.sendMessage(CHAT_ID, htmlText, {
+    await bot.sendMessage(CHAT_ID, withServer(htmlText), {
       parse_mode: 'HTML',
       disable_web_page_preview: true,
       reply_markup: { inline_keyboard: [[{ text: '🧑‍💻 Fix prompt', callback_data: `fixprompt:${incidentId}` }]] },
@@ -176,12 +184,13 @@ async function handleHelp(): Promise<void> {
   const text =
     `🤖 *Vigil Commands*\n\n` +
     `Tap a button below or type the command.`;
-  await bot.sendMessage(CHAT_ID, mdToHtml(text), {
+  await bot.sendMessage(CHAT_ID, withServer(mdToHtml(text)), {
     parse_mode: 'HTML',
     reply_markup: {
       inline_keyboard: [
         [{ text: '📊 Status', callback_data: 'cmd:status' }],
         [{ text: '📦 Apps', callback_data: 'cmd:apps' }],
+        [{ text: '📈 This month', callback_data: 'cmd:report' }],
         [{ text: '❓ Help', callback_data: 'cmd:help' }],
       ],
     },
@@ -265,7 +274,7 @@ export async function requestApproval(
     timeoutHandle,
   });
 
-  await bot.sendMessage(CHAT_ID, mdToHtml(text), {
+  await bot.sendMessage(CHAT_ID, withServer(mdToHtml(text)), {
     parse_mode: 'HTML',
     reply_markup: {
       inline_keyboard: [
@@ -291,6 +300,28 @@ bot.onText(/^\/diagnose(?:@\w+)?(?:\s+([a-zA-Z0-9][a-zA-Z0-9_.-]*))?\s*$/, (msg,
   if (!fromOwner(msg.chat.id)) return;
   if (!match?.[1]) { void notify('Usage: `/diagnose <container>`'); return; }
   void handleDiagnose(match[1]);
+});
+
+/** `/report` — this month so far; `/report last` or `/report 2026-11` — a finished month. */
+async function handleReport(arg?: string): Promise<void> {
+  const { formatReport, loadMonth, monthOf, previousMonth, monthName } = await import('../report');
+  const now = new Date();
+  const thisMonth = monthOf(now);
+  const month = !arg ? thisMonth : arg === 'last' ? previousMonth(thisMonth) : arg;
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+    await notify('Usage: `/report` (this month), `/report last`, or `/report 2026-11`');
+    return;
+  }
+  const s = loadMonth(month);
+  if (!s) {
+    await notify(`No report for ${monthName(month)} — Vigil was not recording on this server then.`);
+    return;
+  }
+  await notify(formatReport(s, { partial: month === thisMonth, now }));
+}
+
+bot.onText(/^\/report(?:@\w+)?(?:\s+(last|\d{4}-\d{2}))?\s*$/, (msg, match) => {
+  if (fromOwner(msg.chat.id)) void handleReport(match?.[1]);
 });
 
 bot.onText(/^\/incidents(?:@\w+)?\s*$/, (msg) => { if (fromOwner(msg.chat.id)) void handleIncidents(); });
@@ -357,6 +388,7 @@ bot.on('callback_query', async (query) => {
     if (id === 'status') await handleStatus();
     else if (id === 'apps') await handleApps();
     else if (id === 'help') await handleHelp();
+    else if (id === 'report') await handleReport();
     return;
   }
 

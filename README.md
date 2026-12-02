@@ -19,6 +19,7 @@ Three jobs, one container: **keep it running**, **keep it recoverable**, **keep 
 - **Fixes the usual problems:** restarts stopped containers, clears old Docker images when the disk fills up, restarts apps whose health check fails
 - **Backs up databases:** Postgres, MySQL/MariaDB and MongoDB, on a schedule, with copies off the server and restores that take a safety backup first
 - **Proves the backup works:** `vigil restore test` loads it into a throwaway container and checks the tables and rows actually arrived
+- **Reports every month:** on the 1st, a breakdown of the month before in Telegram — uptime and outages per site, container and proxy, backups done and failed, fixes run, alerts sent, deploys. `/report` shows the month so far
 - **Has an undo:** `vigil undo` reverses the last deploy or restore
 - **Runs from Telegram:** status, backups, restores, deploys and updates from your phone
 - **Asks before anything risky:** only allowlisted commands run; anything uncertain comes to you with Approve / Deny buttons
@@ -49,10 +50,13 @@ vigil backup myapp-postgres                        # back up a database now
 vigil backup schedule myapp-postgres daily 02:00   # and every night
 vigil backups                                      # list backups
 vigil restore <file>                               # restore (safety backup taken first)
+vigil report last                                  # what happened last month
 vigil update                                       # update VigilOps
 ```
 
-The same things work from Telegram: `/status`, `/diagnose myapp`, `/incidents`, `/backup myapp-postgres`, `/backups`, `/restore <file>`, `/update`.
+The same things work from Telegram: `/status`, `/diagnose myapp`, `/incidents`, `/backup myapp-postgres`, `/backups`, `/restore <file>`, `/report`, `/update`.
+
+Several servers can share one Telegram chat: every message starts with the server's name (its hostname, or `VIGIL_SERVER_NAME` in `.env`). Each server still needs its own bot token, since Telegram lets only one copy poll a bot.
 
 ## Use it from your editor
 
