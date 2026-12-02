@@ -69,6 +69,29 @@ Anthropic's and Google's own APIs use a different request format, so point them 
 | `ESCALATION_COOLDOWN_MINUTES` | `30` | The same unexplained problem is not sent to the AI again for this long |
 | `VIGIL_SYSTEMCTL` | auto | Whether Vigil can run `systemctl` on the host. Detected automatically; inside a container it can't, so nginx restarts are never attempted there |
 
+## Security
+
+See [Noticing a break-in](/docs/guides/security/#settings) for what each one does.
+
+| Variable | Default | Description |
+|---|---|---|
+| `SECURITY` | on | `off` turns the security watch off |
+| `SECURITY_SCAN_MINUTES` | `5` | How often every container is checked |
+| `SECURITY_AUTO_QUARANTINE` | `false` | Default for auto-quarantine, until it's changed with `vigil security auto-quarantine`, `/autoquarantine` or on the dashboard |
+| `SECURITY_ALERT_REPEAT_MINUTES` | `360` | The same alert for the same container isn't repeated for this long |
+| `SECURITY_IGNORE_PATHS` | — | `container:/path` pairs that may change without an alert |
+| `SECURITY_IGNORE_CONTAINERS` | — | Containers not checked |
+| `SECURITY_BAD_ADDRESSES` | — | Extra addresses to treat as known attackers |
+| `SECURITY_CPU_PERCENT` | `90` | CPU use that counts as busy |
+| `SECURITY_CPU_MINUTES` | `120` | How long busy before it counts as a sign |
+
+## Reports and messages
+
+| Variable | Default | Description |
+|---|---|---|
+| `MONTHLY_REPORT` | on | `off` stops the [monthly report](/docs/guides/reports/) on the 1st. `/report` keeps working |
+| `VIGIL_SERVER_NAME` | hostname | The name at the top of every Telegram message, to tell servers apart in one chat |
+
 ## Backups
 
 | Variable | Default | Description |

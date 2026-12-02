@@ -121,6 +121,23 @@ let overview = await (await fetch(`${B}/api/app/overview`, { headers: pro.header
 let srv = overview.servers.find((s) => s.name === 'prod-01');
 check('heartbeat: online, version and schedule reported', srv.online && srv.agentVersion === '0.0.0-test' && srv.schedules[0]?.container === 'app-postgres');
 
+// ── Auto-quarantine: dashboard and server stay in sync, the most recent change wins ──
+const settings = require('../../dist/security/settings');
+check('auto-quarantine starts unset on the dashboard', srv.autoQuarantine === null);
+r = await fetch(`${B}/api/app/servers/${srv.id}/settings`, { method: 'PATCH', headers: { ...pro.headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ autoQuarantine: 'yes' }) });
+check('settings reject a non-boolean', r.status === 400);
+r = await fetch(`${B}/api/app/servers/${srv.id}/settings`, { method: 'PATCH', headers: { ...pro.headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ autoQuarantine: true }) });
+check('dashboard turns auto-quarantine on', r.status === 200);
+await cloud.heartbeat();
+check('the server picks it up with the heartbeat', settings.autoQuarantine().enabled === true && settings.autoQuarantine().source === 'dashboard');
+await new Promise((res) => setTimeout(res, 20));
+settings.setAutoQuarantine(false, 'server');
+await cloud.heartbeat();
+overview = await (await fetch(`${B}/api/app/overview`, { headers: pro.headers })).json();
+srv = overview.servers.find((s) => s.name === 'prod-01');
+check('a newer change on the server shows on the dashboard', srv.autoQuarantine === false);
+check('and the older dashboard value does not flip it back', settings.autoQuarantine().enabled === false);
+
 // 55 MB so the upload uses two parts
 const file = 'app-postgres__app__20260917-020000.sql.gz';
 const local = path.join(state, file);

@@ -395,4 +395,20 @@ export function registerTools(server: McpServer): void {
     }
   );
 
+  server.registerTool(
+    'security_scan',
+    {
+      description: 'Look inside every running container for signs of a break-in: processes disguised as kernel threads, programs running from memory, crypto-miners, reverse shells, web servers downloading files, changed crontabs or SSH keys, programs dropped in temp folders, new files at the filesystem root. Read-only. Returns findings per container and, for each, instructions for fixing the app.',
+      inputSchema: {},
+    },
+    async () => {
+      const { scan, securityPrompt } = await import('../security');
+      const r = await scan();
+      if (r.hits.length === 0) {
+        return { content: [{ type: 'text', text: `No signs of a break-in in ${r.scanned} containers.${r.hostProcesses ? '' : ' (Limited: host processes are not visible, so programs running from memory were not checked.)'}` }] };
+      }
+      return { content: [{ type: 'text', text: r.hits.map((h) => securityPrompt(h.incident)).join('\n\n---\n\n') }] };
+    }
+  );
+
 }

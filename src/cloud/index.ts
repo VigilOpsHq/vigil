@@ -15,6 +15,8 @@ export interface CloudStatus {
   server: { id: string; name: string };
   plan: string | null;
   limits: { servers: number; storageBytes: number; retentionDays: number } | null;
+  /** Settings changed on the dashboard; older clouds leave it out. */
+  settings?: { autoQuarantine?: { enabled: boolean; changedAt: string } | null };
 }
 
 export function cloudToken(): string | null {
@@ -58,9 +60,30 @@ export async function heartbeat(token?: string): Promise<CloudStatus> {
       hostname: os.hostname(),
       utcOffsetMinutes: -new Date().getTimezoneOffset(),
       schedules: await schedulesForCloud(),
+      settings: { autoQuarantine: await localAutoQuarantine() },
     }),
   });
-  return (await res.json()) as CloudStatus;
+  const status = (await res.json()) as CloudStatus;
+  await applyDashboardSettings(status);
+  return status;
+}
+
+async function localAutoQuarantine() {
+  const { autoQuarantine } = await import('../security/settings');
+  const s = autoQuarantine();
+  return { enabled: s.enabled, changedAt: s.changedAt };
+}
+
+/** The dashboard's newer settings, applied here. Most recent change wins (see security/settings). */
+async function applyDashboardSettings(status: CloudStatus): Promise<void> {
+  const remote = status.settings?.autoQuarantine;
+  if (!remote) return;
+  const { applyFromDashboard } = await import('../security/settings');
+  try {
+    if (applyFromDashboard(remote)) info(`[cloud] Auto-quarantine turned ${remote.enabled ? 'on' : 'off'} from the dashboard`);
+  } catch (err) {
+    error('[cloud] Could not apply dashboard settings', err);
+  }
 }
 
 export async function connect(token: string): Promise<CloudStatus> {

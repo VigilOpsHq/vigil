@@ -19,6 +19,8 @@ interface ServerRow {
   backup_count: number;
   backup_bytes: number | null;
   last_backup_at: string | null;
+  auto_quarantine: number | null;
+  auto_quarantine_at: string | null;
 }
 
 async function ownedServer(ctx: RequestContext, account: Account, serverId: string) {
@@ -35,9 +37,10 @@ export async function overview(ctx: RequestContext): Promise<Response> {
   const db = requireDb(ctx.env);
   const ent = await entitlementFor(db, account);
 
-  const { results } = await db
+  const query = (settings: boolean) => db
     .prepare(
       `SELECT s.id, s.name, s.hostname, s.agent_version, s.schedules, s.last_seen_at, s.created_at,
+              ${settings ? 's.auto_quarantine, s.auto_quarantine_at' : 'NULL AS auto_quarantine, NULL AS auto_quarantine_at'},
               COUNT(b.id) AS backup_count, SUM(b.size_bytes) AS backup_bytes, MAX(b.completed_at) AS last_backup_at
        FROM servers s LEFT JOIN backups b ON b.server_id = s.id AND b.status = 'complete'
        WHERE s.account_id = ?
@@ -45,6 +48,8 @@ export async function overview(ctx: RequestContext): Promise<Response> {
     )
     .bind(account.id)
     .all<ServerRow>();
+  // Before migration 0003 has run, show servers without the setting rather than fail.
+  const { results } = await query(true).catch(() => query(false));
 
   const now = Date.now();
   const servers = results.map((s) => ({
@@ -59,6 +64,9 @@ export async function overview(ctx: RequestContext): Promise<Response> {
     backupCount: s.backup_count,
     backupBytes: s.backup_bytes ?? 0,
     lastBackupAt: s.last_backup_at,
+    // null: never changed — the server's own default (SECURITY_AUTO_QUARANTINE, off unless set) applies.
+    autoQuarantine: s.auto_quarantine === null ? null : Boolean(s.auto_quarantine),
+    autoQuarantineAt: s.auto_quarantine_at,
   }));
 
   return json({
@@ -133,6 +141,24 @@ export async function deleteServer(ctx: RequestContext): Promise<Response> {
     db.prepare('DELETE FROM servers WHERE id = ?').bind(server.id),
   ]);
   return json({ deleted: true });
+}
+
+/** Turn auto-quarantine on or off. Reaches the server with its next heartbeat (within 5 minutes). */
+export async function updateServerSettings(ctx: RequestContext): Promise<Response> {
+  const account = await requireAccount(ctx.env, ctx.request);
+  const server = await ownedServer(ctx, account, ctx.params.id);
+  const body = await readJson<{ autoQuarantine?: unknown }>(ctx.request);
+  if (typeof body.autoQuarantine !== 'boolean') throw new HttpError(400, 'autoQuarantine must be true or false');
+  const at = new Date().toISOString();
+  try {
+    await requireDb(ctx.env)
+      .prepare('UPDATE servers SET auto_quarantine = ?, auto_quarantine_at = ? WHERE id = ?')
+      .bind(body.autoQuarantine ? 1 : 0, at, server.id)
+      .run();
+  } catch {
+    throw new HttpError(503, 'This setting is not available yet. Try again in a few minutes.');
+  }
+  return json({ server, autoQuarantine: body.autoQuarantine, autoQuarantineAt: at });
 }
 
 export async function listBackups(ctx: RequestContext): Promise<Response> {

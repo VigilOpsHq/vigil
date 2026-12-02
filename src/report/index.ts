@@ -51,6 +51,7 @@ export interface MonthStats {
   diagnoses: Record<string, number>;
   deploys: { ok: number; failed: number; byApp: Record<string, number> };
   peaks: { diskPercent: number; memoryPercent: number };
+  security: { alerts: Record<string, number>; quarantined: string[] };
 }
 
 const MAX_FAILURES_KEPT = 20;
@@ -77,6 +78,7 @@ export function emptyMonth(month: string): MonthStats {
     approvals: { asked: 0, approved: 0, denied: 0, timedOut: 0 },
     alerts: 0, diagnoses: {}, deploys: { ok: 0, failed: 0, byApp: {} },
     peaks: { diskPercent: 0, memoryPercent: 0 },
+    security: { alerts: {}, quarantined: [] },
   };
 }
 
@@ -197,7 +199,14 @@ export function recordAudit(entry: AuditEntry, now = new Date(entry.timestamp)):
   const action = entry.action ?? '';
   const deploy = /^deploy (.+)$/.exec(action)?.[1];
 
-  if (deploy) {
+  if (entry.ruleId === 'security') {
+    const quarantined = /^quarantine (.+)$/.exec(action)?.[1];
+    if (quarantined && entry.result === 'success') s.security.quarantined.push(quarantined);
+    else if (entry.result === 'alert') {
+      const name = entry.message.split(':')[0];
+      s.security.alerts[name] = (s.security.alerts[name] ?? 0) + 1;
+    }
+  } else if (deploy) {
     if (entry.result === 'success') { s.deploys.ok++; s.deploys.byApp[deploy] = (s.deploys.byApp[deploy] ?? 0) + 1; }
     else if (entry.result === 'failed') s.deploys.failed++;
   } else if (entry.result === 'pending_approval') {
@@ -329,6 +338,14 @@ export function formatReport(s: MonthStats, opts: { partial?: boolean; now?: Dat
     const apps = Object.entries(s.deploys.byApp).map(([a, n]) => `${a} ×${n}`).join(', ');
     did.push(`🚀 ${s.deploys.ok} deploy${s.deploys.ok === 1 ? '' : 's'}${s.deploys.failed ? `, ${s.deploys.failed} failed` : ''}${apps ? ` (${apps})` : ''}`);
   }
+  const sec = Object.entries(s.security.alerts);
+  lines.push('', '*Security*');
+  if (sec.length === 0 && s.security.quarantined.length === 0) lines.push('🔐 No signs of a break-in.');
+  else {
+    lines.push(`🚨 Signs of a break-in: ${sec.map(([n, c]) => `${n}${c > 1 ? ` ×${c}` : ''}`).join(', ')}`);
+    if (s.security.quarantined.length) lines.push(`🛑 Quarantined: ${[...new Set(s.security.quarantined)].join(', ')}`);
+  }
+
   lines.push('', '*What Vigil did*', ...(did.length ? did : ['Nothing needed doing.']));
 
   lines.push('', `*Peaks* — disk ${s.peaks.diskPercent}%, memory ${s.peaks.memoryPercent}%`);

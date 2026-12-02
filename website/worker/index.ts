@@ -45,6 +45,7 @@ const routes: Route[] = [
   route('POST', '/api/app/servers', app.createServer, true),
   route('POST', '/api/app/servers/:id/token', app.rotateServerToken, true),
   route('DELETE', '/api/app/servers/:id', app.deleteServer, true),
+  route('PATCH', '/api/app/servers/:id/settings', app.updateServerSettings, true),
   route('GET', '/api/app/servers/:id/backups', app.listBackups),
   route('GET', '/api/app/backups/:id/download', app.downloadBackup),
   route('DELETE', '/api/app/backups/:id', app.deleteBackup, true),

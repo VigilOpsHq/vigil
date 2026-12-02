@@ -614,6 +614,8 @@ COMMANDS:
   memory              Show memory usage
   health              Run health checks
   report [last|YYYY-MM]  Monthly report: downtime, backups, fixes, alerts
+  security            Look inside every container for signs of a break-in
+  security auto-quarantine on|off   Let Vigil stop a broken-into container on its own
   apps                List deployable apps
   app add <name> …    Register an app for deploys
   deploy <app>        Deploy an app
@@ -718,8 +720,53 @@ export const reportCommand: CLICommand = {
   },
 };
 
+export const securityCommand: CLICommand = {
+  name: 'security',
+  description: 'Look inside every container for signs of a break-in',
+  usage: 'vigil security [auto-quarantine on|off]',
+  handler: async (args) => {
+    if (args[0] === 'auto-quarantine' || args[0] === 'autoquarantine') {
+      const { autoQuarantine, setAutoQuarantine } = await import('../security/settings');
+      const want = args[1]?.toLowerCase();
+      if (want === 'on' || want === 'off') {
+        setAutoQuarantine(want === 'on', 'server');
+        await syncSchedules(); // tells VigilOps Cloud right away, when connected
+        console.log(want === 'on'
+          ? '\n🛑 Auto-quarantine is ON: when Vigil sees an unmistakable break-in (a disguised process, a program running from memory, a miner), it stops the container on its own and keeps it for inspection.\n'
+          : '\n🙋 Auto-quarantine is OFF: Vigil alerts and offers a Quarantine button; you decide.\n');
+        return;
+      }
+      if (want) throw new Error('Usage: vigil security auto-quarantine on|off');
+      const s = autoQuarantine();
+      const from = s.source === 'default' ? 'default (SECURITY_AUTO_QUARANTINE in .env)' : `set ${s.source === 'dashboard' ? 'on the dashboard' : 'on this server'} ${s.changedAt?.slice(0, 16).replace('T', ' ')}`;
+      console.log(`\nAuto-quarantine: ${s.enabled ? 'ON' : 'OFF'} — ${from}\nChange it: vigil security auto-quarantine on|off\n`);
+      return;
+    }
+
+    const { scan, securityPrompt } = await import('../security');
+    console.log('\n🔐 Checking every container for signs of a break-in…\n');
+    const r = await scan();
+    if (!r.hostProcesses) {
+      console.log('   ⚠️  Host processes are not visible here, so programs running from memory go unseen.');
+      console.log('      Add `pid: host` to Vigil\'s docker-compose.yml.\n');
+    }
+    if (r.hits.length === 0) {
+      console.log(`   ✅ No signs of a break-in in ${r.scanned} containers.\n`);
+      return;
+    }
+    for (const { incident: i } of r.hits) {
+      console.log(`   ${i.severity === 'high' ? '🚨' : '⚠️ '} ${i.container}  (${i.image})`);
+      for (const f of i.findings) console.log(`      • ${f.title}\n        ${f.detail.slice(0, 200)}`);
+      console.log('');
+    }
+    console.log('   The running watch keeps evidence and offers Quarantine in Telegram.');
+    console.log(`   For your coding agent:\n\n${securityPrompt(r.hits[0].incident).split('\n').map((l) => `      ${l}`).join('\n')}\n`);
+  },
+};
+
 export const commands: CLICommand[] = [
   reportCommand,
+  securityCommand,
   diagnoseCommand,
   incidentsCommand,
   statusCommand,

@@ -1,0 +1,131 @@
+---
+title: Noticing a break-in
+description: VigilOps looks inside every container for the signs an attacker leaves, keeps the evidence, and lets you quarantine the container with one tap — or does it for you.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+An outdated web framework is enough. In December 2026, a Next.js site on a server VigilOps was watching was broken into through a known bug in its framework version. The attacker ran a crypto-miner inside the container for weeks, disguised as a kernel thread. The site slowed down and then stopped answering. Every container still showed as "running", and the server still looked healthy.
+
+VigilOps now looks for exactly what that attack left behind, in every running container, every 5 minutes. It's on by default and needs no setup.
+
+## What it looks for
+
+Everything is read-only: it lists processes and files, and changes nothing.
+
+| Sign | Why it matters |
+|---|---|
+| **A process disguised as a kernel thread**, such as `[kswapd0]` or `[kworker/0:1]` | Kernel threads never run inside a container. A process inside one with such a name has renamed itself to hide in `ps`, which is what miners do |
+| **A program running from memory**, with no file on disk (`memfd`, deleted file) | Malware loads itself this way so nothing is left to find on disk. Needs `pid: host`, [see below](#seeing-host-processes) |
+| **A crypto-miner**: XMRig and others, `stratum+tcp://` addresses, mining options | |
+| **A reverse shell**: `/dev/tcp/…`, `nc -e`, `bash -i` wired to a socket | Someone is controlling the container from outside |
+| **The web server starting `curl`, `wget` or `nc`** | How most attack payloads are downloaded once the app is broken |
+| **An address known from attacks** in a process's command line | From real attacks on watched servers; add your own with `SECURITY_BAD_ADDRESSES` |
+| **Changed crontabs, SSH keys, `ld.so.preload`, init scripts** | How an attacker makes their program start again after it's killed |
+| **New files at the top of the filesystem** (`/x`, `/d53`) | Apps write to their own folders, almost never to `/` |
+| **New programs in `/tmp`, `/var/tmp`, `/dev/shm`** | Where downloaded payloads are dropped and run from |
+| **A CPU kept busy for two hours** | Counts only together with another sign: miners keep a CPU pinned, but so do some honest workloads |
+
+What it leaves alone: shells started by your app, temp files, caches, logs, pid files and the folders your volumes are mounted on. On a real server with 15 containers it reports nothing. A drill container that copied the attack above set off four signs.
+
+## What happens when it finds something
+
+1. **Evidence is kept** in `/var/backups/vigil/security/<time>-<container>-<id>/`: the process list, every file changed since the image, `docker inspect`, the last 5,000 log lines, and copies of the dropped files. The copies are made unreadable and unrunnable.
+2. **One Telegram alert** says what was found, with two buttons:
+
+```
+🚨 Possible break-in in web
+ghcr.io/acme/web:latest
+
+• A process disguised as the kernel thread [kswapd0]
+  pid 2786849, user root, 106.5% CPU, 2668 MB, running 365h: [kswapd0]
+• Files that make a program start again by itself were changed
+  added /etc/crontabs/cron.update, deleted /etc/crontabs/root
+• New files at the top of the filesystem
+  /d53, /let
+
+[🛑 Quarantine web]  [🧑‍💻 Fix prompt]
+```
+
+- **Quarantine** stops the container and turns its restart policy off, so it stays stopped through a reboot. Nothing is deleted: its files stay for you to look at.
+- **Fix prompt** is a Markdown file for Cursor, Claude Code or Copilot, to use in the app's repository. It covers finding the way in (outdated dependencies first), the container settings that limit the damage next time, and rotating the secrets the container could read.
+
+The same alert isn't repeated for 6 hours while the signs stay the same (`SECURITY_ALERT_REPEAT_MINUTES`).
+
+<Aside type="caution" title="Restarting is not a fix">
+A restart starts the same image with the same hole in it, and the attacker usually comes back within days. Quarantine it, patch the app, deploy the new image, then remove the quarantined container.
+</Aside>
+
+## Auto-quarantine
+
+With auto-quarantine on, VigilOps stops the container itself, without waiting for you, when the sign is unmistakable: a disguised process, a program running from memory, or a miner. The other signs still only alert. You get the same alert, saying the container was quarantined.
+
+It's **off by default**, because quarantining takes down whatever site the container serves. Turn it on in any of these places; the most recent change wins:
+
+| Where | How |
+|---|---|
+| On the server | `vigil security auto-quarantine on` (or `off`). `vigil security auto-quarantine` shows the current setting |
+| Telegram | `/autoquarantine on` or `/autoquarantine off` |
+| [VigilOps Cloud dashboard](/app/) | The **Auto-quarantine** switch next to each server. It reaches the server with the next heartbeat, within 5 minutes |
+| `.env` | `SECURITY_AUTO_QUARANTINE=true` sets the default until it's changed in one of the places above |
+
+A change on the server shows up on the dashboard, and a change on the dashboard reaches the server. Neither undoes a newer change made on the other side.
+
+## Checking now
+
+- `vigil security` on the server
+- `/security` on Telegram
+- `security_scan` [from your editor](/docs/guides/mcp/)
+
+These report what they find, and the editor tool also returns the fix prompt. They don't keep evidence or offer Quarantine; the watch does that when it alerts.
+
+## Seeing host processes
+
+The check for programs running from memory reads `/proc` for the container's processes, which VigilOps can only see when it shares the host's process list. The `docker-compose.yml` from the installer includes `pid: host`. On an install from before December 2026, run the installer again: it keeps your `.env` (and backs it up) and replaces `docker-compose.yml`. Without `pid: host`, every other check still works, and `vigil security` tells you what is missing.
+
+## When it gets something wrong
+
+If an app legitimately writes to a watched place, allow that path for that container only:
+
+```bash
+# in /opt/vigil/.env
+SECURITY_IGNORE_PATHS=billing:/etc/crontabs,web:/seed.sql
+SECURITY_IGNORE_CONTAINERS=ci-runner
+```
+
+Then `vigil restart vigil`.
+
+## Settings
+
+| Variable | Default | What it does |
+|---|---|---|
+| `SECURITY` | on | `off` turns the security watch off |
+| `SECURITY_SCAN_MINUTES` | `5` | How often every container is checked |
+| `SECURITY_AUTO_QUARANTINE` | `false` | Default for [auto-quarantine](#auto-quarantine), until it's changed on the server, on Telegram or on the dashboard |
+| `SECURITY_ALERT_REPEAT_MINUTES` | `360` | The same alert for the same container isn't sent again for this long |
+| `SECURITY_IGNORE_PATHS` | — | `container:/path` pairs, comma-separated, that may change without an alert |
+| `SECURITY_IGNORE_CONTAINERS` | — | Containers not checked at all |
+| `SECURITY_BAD_ADDRESSES` | — | Extra IP addresses or hostnames to treat as known attackers |
+| `SECURITY_CPU_PERCENT` | `90` | CPU use that counts as busy |
+| `SECURITY_CPU_MINUTES` | `120` | How long a container must stay busy before it counts as a sign |
+
+## Making the next one harmless
+
+Most break-ins come in through an old framework or dependency. In the app's repository, run its audit (`npm audit --omit=dev`, `composer audit`, `pip-audit`) and upgrade until it's clean. Then limit what code that gets in can do:
+
+```yaml
+services:
+  web:
+    read_only: true                    # nothing can be written to the container's files
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid    # scratch space that can't run programs
+    user: "1000:1000"                  # not root
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m                    # a miner can't take the whole server
+    cpus: 1.0
+    pids_limit: 200
+```
+
+Add a `tmpfs` for any folder the app has to write to, such as a framework cache (`/app/.next/cache` for Next.js). Uploads belong on a volume. With these settings, the attack above couldn't have written its files, replaced the crontab or run anything from `/tmp`.

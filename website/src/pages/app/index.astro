@@ -111,6 +111,7 @@ import App from '../../layouts/App.astro';
     id: string; name: string; hostname: string | null; agentVersion: string | null; lastSeenAt: string | null;
     online: boolean; connected: boolean; backupCount: number; backupBytes: number; lastBackupAt: string | null;
     schedules: { container: string; every: string; time: string; day?: number }[];
+    autoQuarantine: boolean | null; autoQuarantineAt: string | null;
   };
   type Overview = {
     plan: string | null; status: string | null; limits: { servers: number; storageBytes: number; retentionDays: number } | null;
@@ -332,7 +333,7 @@ import App from '../../layouts/App.astro';
     }
 
     const table = h('table', { class: 'table' },
-      h('thead', {}, h('tr', {}, ...['Server', 'Status', 'Backups', 'Last backup', 'Agent', ''].map((t) => h('th', {}, t)))));
+      h('thead', {}, h('tr', {}, ...['Server', 'Status', 'Backups', 'Last backup', 'Auto-quarantine', 'Agent', ''].map((t) => h('th', {}, t)))));
     const tbody = h('tbody');
     for (const s of data.servers) {
       const status = !s.connected
@@ -356,12 +357,38 @@ import App from '../../layouts/App.astro';
         await load();
       };
 
+      // Auto-quarantine: Vigil stops a broken-into container on its own (unmistakable signs only).
+      const quarantine = h('input', { type: 'checkbox', role: 'switch', 'aria-label': `Auto-quarantine on ${s.name}` }) as HTMLInputElement;
+      quarantine.checked = s.autoQuarantine === true;
+      const quarantineNote = h('div', { class: 'muted small' },
+        s.autoQuarantine === null ? 'server default' : `changed ${ago(s.autoQuarantineAt)}`);
+      quarantine.onchange = async () => {
+        const want = quarantine.checked;
+        if (want && !confirm(`Turn on auto-quarantine for ${s.name}?\n\nWhen Vigil sees an unmistakable break-in (a process disguised as a kernel thread, a program running from memory, a crypto-miner), it stops that container right away and keeps it for inspection. Your site behind it goes offline until you deploy a fix.`)) {
+          quarantine.checked = false;
+          return;
+        }
+        quarantine.disabled = true;
+        try {
+          await api(`/api/app/servers/${s.id}/settings`, { method: 'PATCH', body: JSON.stringify({ autoQuarantine: want }) });
+          s.autoQuarantine = want;
+          s.autoQuarantineAt = new Date().toISOString();
+          quarantineNote.textContent = s.online ? 'reaches the server within 5 min' : 'applies when the server is back online';
+        } catch (err) {
+          quarantine.checked = !want;
+          alert((err as Error).message);
+        } finally {
+          quarantine.disabled = false;
+        }
+      };
+
       tbody.append(
         h('tr', {},
           h('td', {}, h('strong', {}, s.name), s.hostname ? h('div', { class: 'muted small mono' }, s.hostname) : null),
           h('td', {}, status),
           h('td', {}, `${s.backupCount} · ${bytes(s.backupBytes)}`),
           h('td', {}, ago(s.lastBackupAt)),
+          h('td', {}, h('label', { class: 'switch' }, quarantine, h('span', { class: 'switch-track' })), quarantineNote),
           h('td', { class: 'mono small' }, s.agentVersion ?? '—'),
           h('td', { class: 'actions' }, view, token, remove))
       );
@@ -498,6 +525,14 @@ import App from '../../layouts/App.astro';
 
   .plan-row { display: flex; align-items: center; gap: 10px; }
   .plan-name { font-size: 24px; font-weight: 700; }
+  .switch { position: relative; display: inline-flex; align-items: center; cursor: pointer; }
+  .switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+  .switch-track { width: 34px; height: 20px; border-radius: 10px; background: var(--line, #3a3a3a); position: relative; transition: background .15s; }
+  .switch-track::after { content: ''; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .15s; }
+  .switch input:checked + .switch-track { background: var(--signal, #fb923c); }
+  .switch input:checked + .switch-track::after { transform: translateX(14px); }
+  .switch input:focus-visible + .switch-track { outline: 2px solid var(--brand); outline-offset: 2px; }
+  .switch input:disabled + .switch-track { opacity: .5; }
   .badge { font: 600 11px/1 var(--mono); padding: 5px 7px; border-radius: 4px; text-transform: uppercase; }
   .badge.ok { background: var(--brand-soft); color: var(--brand); }
   .badge.warn { background: rgba(251,146,60,.16); color: var(--signal); }

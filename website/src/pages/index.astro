@@ -14,13 +14,20 @@ const checks = [
   ['memory', 'free memory and swap'],
   ['nginx', 'whether it still answers on port 80'],
   ['health URLs', 'each one mapped to the container behind it'],
+  ['break-ins', 'miners, disguised processes, dropped files — every 5 minutes'],
 ];
 
 const capabilities = [
   {
+    icon: 'lock',
+    name: 'Break-in detection',
+    wide: true,
+    body: 'Looks inside every container for what attackers leave: a crypto-miner disguised as a kernel thread, a program running from memory, a replaced crontab, files dropped in /tmp. Keeps the evidence, quarantines with one tap — or on its own, if you switch it on — and hands your coding agent the fix.',
+    href: '/docs/guides/security/',
+  },
+  {
     icon: 'search',
     name: 'Diagnosis',
-    wide: true,
     body: 'When a container keeps failing, finds out why: the first real error, an empty config file, a missing env var, an image built for the wrong CPU. One alert with the fix, and a prompt for your coding agent.',
     href: '/docs/guides/diagnose/',
   },
@@ -60,13 +67,25 @@ const capabilities = [
     body: 'Problems no rule covers go to the provider you choose: OpenAI, DeepSeek, Groq, OpenRouter, or a model running on your own hardware. Or no AI at all.',
     href: '/docs/reference/configuration/#ai',
   },
+  {
+    icon: 'clock',
+    name: 'Monthly report',
+    body: 'On the 1st: uptime and outages per site and container, backups done and failed, break-ins caught, fixes and deploys. Or ask with /report any day.',
+    href: '/docs/guides/reports/',
+  },
+  {
+    icon: 'arrow-right',
+    name: 'Undo',
+    body: 'vigil undo reverses the last deploy or restore. The undo takes its own safety backup, so it can be reversed too.',
+    href: '/docs/guides/restore/#undo-a-restore',
+  },
 ];
 
 const pillars = [
   {
     icon: 'activity',
     name: 'Keeps it running',
-    body: 'Checks containers, disk, memory, nginx and your health URLs every 60 seconds. Restarts what died and clears space when the disk fills. When something keeps failing, it finds out why instead of restarting it again.',
+    body: 'Checks containers, disk, memory, nginx and your health URLs every 60 seconds. Restarts what died and clears space when the disk fills. When something keeps failing, it finds out why instead of restarting it again. When someone breaks in, it notices.',
   },
   {
     icon: 'database',
@@ -96,6 +115,13 @@ const diagnosisFacts = [
   ['Restart helps', 'no — the file survives a restart'],
 ];
 
+const securityFacts = [
+  ['Process', '[kswapd0] · root · 106% CPU · 2.6 GB'],
+  ['Running from', 'memory — no file on disk'],
+  ['Crontab', 'replaced: /etc/crontabs/cron.update'],
+  ['Dropped', '/lrt · /let · /d53 · /tmp/lrt'],
+];
+
 const allowlist = [
   'docker restart <container>',
   'docker image prune -f',
@@ -107,7 +133,7 @@ const allowlist = [
 
 <Marketing
   title="VigilOps: an ops engineer that lives on your server"
-  description="VigilOps watches your Docker server, finds out why things break, fixes what it safely can, and keeps database backups it has actually restored. It runs a short allowlist on its own, asks before anything risky, and can undo what it did."
+  description="VigilOps watches your Docker server, finds out why things break, notices when someone breaks in, fixes what it safely can, and keeps database backups it has actually restored. It runs a short allowlist on its own, asks before anything risky, and can undo what it did."
 >
   <section class="hero">
     <div class="container hero-grid">
@@ -276,7 +302,12 @@ const allowlist = [
               <div class="buttons"><span>🧑‍💻 Fix prompt</span></div>
               <span class="t">14:20</span>
             </div>
-            <div class="msg me" style="--d:2.1s">/backups api-postgres<span class="t">14:31</span></div>
+            <div class="msg" style="--d:2.1s">
+              <strong>🚨 Possible break-in in web</strong><br />
+              A process disguised as the kernel thread <code>[kswapd0]</code>, running from memory at 106% CPU.
+              <div class="buttons"><span>🛑 Quarantine web</span><span>🧑‍💻 Fix prompt</span></div>
+              <span class="t">16:05</span>
+            </div>
           </div>
         </div>
       </div>
@@ -324,6 +355,45 @@ const allowlist = [
   <section class="section">
     <div class="container feature reverse">
       <div class="feature-copy" data-reveal>
+        <h2>"Running" doesn't mean it's still yours.</h2>
+        <p>
+          One outdated framework is enough. On a server VigilOps was watching, attackers broke into a Next.js site and
+          mined crypto inside its container for weeks, disguised as a kernel thread. The container kept saying "running".
+          Now VigilOps looks for exactly what they left behind.
+        </p>
+        <ul class="points">
+          <li>Every container, every 5 minutes: disguised processes, programs running from memory, miners, reverse shells</li>
+          <li>Changed crontabs and SSH keys, programs dropped in <code>/tmp</code>, new files at <code>/</code></li>
+          <li>Evidence kept before anything is touched</li>
+          <li><strong>Quarantine</strong> with one tap — or automatically, switched on from the server, Telegram or your dashboard</li>
+          <li>A <strong>Fix prompt</strong> that patches the hole the attacker came through</li>
+        </ul>
+        <a class="more" href="/docs/guides/security/">What it looks for <span aria-hidden="true">→</span></a>
+      </div>
+      <div class="panel verify" data-reveal>
+        <div class="panel-head"><span>vigil security</span><span class="badge warn">break-in</span></div>
+        <dl class="verify-facts">
+          {securityFacts.map(([k, v]) => (
+            <div><dt>{k}</dt><dd>{v}</dd></div>
+          ))}
+        </dl>
+        <div class="diag-body">
+          <p class="diag-title">A crypto-miner, hidden as a kernel thread</p>
+          <p>
+            Kernel threads never run inside a container. This one renamed itself to hide in <code>ps</code>, and puts
+            itself back every minute through the crontab.
+          </p>
+          <p class="diag-label">So it doesn't happen again</p>
+          <p>Upgrade the framework it came through, then run the container read-only, as a non-root user, with limits.</p>
+        </div>
+        <div class="panel-foot"><code>🛑 Quarantined · evidence in /var/backups/vigil/security</code></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section section-soft">
+    <div class="container feature">
+      <div class="feature-copy" data-reveal>
         <h2>A backup you have never restored is a guess.</h2>
         <p>
           Every tool says it backs your database up. VigilOps restores one into a throwaway container, counts the
@@ -360,8 +430,8 @@ const allowlist = [
     </div>
   </section>
 
-  <section class="section section-soft">
-    <div class="container feature">
+  <section class="section">
+    <div class="container feature reverse">
       <div class="feature-copy" data-reveal>
         <h2>It can only run what you allow.</h2>
         <p>
@@ -388,8 +458,8 @@ const allowlist = [
     </div>
   </section>
 
-  <section class="section">
-    <div class="container feature reverse">
+  <section class="section section-soft">
+    <div class="container feature">
       <div class="feature-copy" data-reveal>
         <h2>Reach it from where you already work.</h2>
         <p>
@@ -416,7 +486,7 @@ const allowlist = [
     </div>
   </section>
 
-  <section class="section section-soft" id="pricing">
+  <section class="section" id="pricing">
     <div class="container">
       <div class="section-head" data-reveal>
         <h2>Free to run. Paid when you want it managed.</h2>

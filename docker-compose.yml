@@ -13,3 +13,5 @@ services:
       - /var/backups/vigil:/var/backups/vigil
       - /etc/localtime:/etc/localtime:ro
     network_mode: host
+    # See the host's processes: needed to spot programs running from memory (crypto-miners).
+    pid: host
