@@ -82,6 +82,15 @@ import App from '../../layouts/App.astro';
     </div>
   </div>
 
+  <dialog data-ask class="ask" aria-labelledby="ask-title" aria-describedby="ask-body">
+    <h2 id="ask-title"></h2>
+    <div id="ask-body" class="ask-body"></div>
+    <div class="ask-actions">
+      <button type="button" class="btn btn-secondary" data-ask-cancel>Cancel</button>
+      <button type="button" class="btn btn-primary" data-ask-ok>OK</button>
+    </div>
+  </dialog>
+
   <dialog data-server-dialog aria-labelledby="server-dialog-title">
     <form method="dialog" class="x"><button aria-label="Close">×</button></form>
     <div data-step-name>
@@ -122,6 +131,40 @@ import App from '../../layouts/App.astro';
   };
 
   const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
+
+  /**
+   * The page's own confirm/alert, instead of the browser's. Resolves true for the main button,
+   * false for Cancel, Escape or a click outside. `body` paragraphs are separated by blank lines.
+   */
+  function ask(opts: { title: string; body?: string; ok?: string; cancel?: string | null; danger?: boolean }): Promise<boolean> {
+    const dlg = $<HTMLDialogElement>('[data-ask]');
+    const okBtn = $<HTMLButtonElement>('[data-ask-ok]');
+    const cancelBtn = $<HTMLButtonElement>('[data-ask-cancel]');
+    $('#ask-title').textContent = opts.title;
+    $('#ask-body').replaceChildren(...(opts.body ?? '').split(/\n\s*\n/).filter(Boolean).map((p) => h('p', {}, p)));
+    okBtn.textContent = opts.ok ?? 'OK';
+    okBtn.className = `btn ${opts.danger ? 'btn-danger' : 'btn-primary'}`;
+    cancelBtn.hidden = opts.cancel === null;
+    cancelBtn.textContent = opts.cancel ?? 'Cancel';
+    return new Promise((resolve) => {
+      const done = (value: boolean) => {
+        okBtn.onclick = cancelBtn.onclick = dlg.onclick = null;
+        dlg.oncancel = null;
+        dlg.close();
+        resolve(value);
+      };
+      okBtn.onclick = () => done(true);
+      cancelBtn.onclick = () => done(false);
+      dlg.oncancel = (e) => { e.preventDefault(); done(false); };
+      // A click on the backdrop lands on the dialog element itself.
+      dlg.onclick = (e) => { if (e.target === dlg) done(false); };
+      dlg.showModal();
+      // Destructive actions start on Cancel, so Enter doesn't delete anything by accident.
+      (opts.danger && opts.cancel !== null ? cancelBtn : okBtn).focus();
+    });
+  }
+
+  const tell = (title: string, body: string) => ask({ title, body, ok: 'OK', cancel: null });
 
   function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string> = {}, ...children: (Node | string | null)[]) {
     const el = document.createElement(tag);
@@ -313,7 +356,7 @@ import App from '../../layouts/App.astro';
           box.append(h('p', { class: 'muted small' }, 'Press Start in Telegram, then refresh this page.'));
         } catch (e) {
           w?.close();
-          alert((e as Error).message);
+          await tell('Could not connect Telegram', (e as Error).message);
         }
       };
       box.append(on);
@@ -346,13 +389,23 @@ import App from '../../layouts/App.astro';
       view.onclick = () => showBackups(s);
       const token = h('button', { class: 'link-btn', type: 'button' }, 'New token');
       token.onclick = async () => {
-        if (!confirm(`Create a new token for ${s.name}? The current token stops working immediately.`)) return;
+        if (!(await ask({
+          title: `New token for ${s.name}?`,
+          body: 'The current token stops working immediately. The server stays disconnected until you run the new connect command on it.',
+          ok: 'Create new token',
+          danger: true,
+        }))) return;
         const res = await api<{ server: { name: string }; token: string }>(`/api/app/servers/${s.id}/token`, { method: 'POST' });
         showToken(res.server.name, res.token);
       };
       const remove = h('button', { class: 'link-btn danger', type: 'button' }, 'Remove');
       remove.onclick = async () => {
-        if (!confirm(`Remove ${s.name}? Its ${s.backupCount} backups in VigilOps Cloud will be deleted.`)) return;
+        if (!(await ask({
+          title: `Remove ${s.name}?`,
+          body: `Its ${s.backupCount} backup${s.backupCount === 1 ? '' : 's'} in VigilOps Cloud will be deleted. This cannot be undone.\n\nBackups on the server's own disk are not touched.`,
+          ok: 'Remove server',
+          danger: true,
+        }))) return;
         await api(`/api/app/servers/${s.id}`, { method: 'DELETE' });
         await load();
       };
@@ -364,7 +417,11 @@ import App from '../../layouts/App.astro';
         s.autoQuarantine === null ? 'server default' : `changed ${ago(s.autoQuarantineAt)}`);
       quarantine.onchange = async () => {
         const want = quarantine.checked;
-        if (want && !confirm(`Turn on auto-quarantine for ${s.name}?\n\nWhen Vigil sees an unmistakable break-in (a process disguised as a kernel thread, a program running from memory, a crypto-miner), it stops that container right away and keeps it for inspection. Your site behind it goes offline until you deploy a fix.`)) {
+        if (want && !(await ask({
+          title: `Turn on auto-quarantine for ${s.name}?`,
+          body: 'When Vigil sees an unmistakable break-in (a process disguised as a kernel thread, a program running from memory, a crypto-miner), it stops that container right away and keeps it for inspection.\n\nThe site behind that container goes offline until you deploy a fix. Other signs still only alert you.',
+          ok: 'Turn on',
+        }))) {
           quarantine.checked = false;
           return;
         }
@@ -376,7 +433,7 @@ import App from '../../layouts/App.astro';
           quarantineNote.textContent = s.online ? 'reaches the server within 5 min' : 'applies when the server is back online';
         } catch (err) {
           quarantine.checked = !want;
-          alert((err as Error).message);
+          await tell('Could not change auto-quarantine', (err as Error).message);
         } finally {
           quarantine.disabled = false;
         }
@@ -417,7 +474,7 @@ import App from '../../layouts/App.astro';
     for (const b of backups) {
       const del = h('button', { class: 'link-btn danger', type: 'button' }, 'Delete');
       del.onclick = async () => {
-        if (!confirm(`Delete ${b.file}? This cannot be undone.`)) return;
+        if (!(await ask({ title: 'Delete this backup?', body: `${b.file}\n\nIt is removed from VigilOps Cloud. This cannot be undone.`, ok: 'Delete backup', danger: true }))) return;
         await api(`/api/app/backups/${b.id}`, { method: 'DELETE' });
         showBackups(s);
         load();
@@ -493,7 +550,7 @@ import App from '../../layouts/App.astro';
       const { url } = await api<{ url: string }>('/api/app/billing-portal', { method: 'POST' });
       location.href = url;
     } catch (e) {
-      alert((e as Error).message);
+      await tell('Billing is not available', (e as Error).message);
     }
   };
 
@@ -576,6 +633,13 @@ import App from '../../layouts/App.astro';
 
   dialog { width: min(620px, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 12px; padding: 28px; }
   dialog::backdrop { background: rgba(11, 27, 43, .55); }
+  dialog.ask { width: min(460px, calc(100vw - 32px)); }
+  .ask-body p { color: var(--muted); line-height: 1.55; }
+  .ask-body p:first-child { margin-top: 10px; }
+  .ask-body p { overflow-wrap: anywhere; }
+  .ask-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; flex-wrap: wrap; }
+  .btn-danger { background: var(--danger); color: #fff; border-color: transparent; }
+  .btn-danger:hover { filter: brightness(1.08); }
   dialog h2 { font-size: 22px; }
   dialog p { margin-top: 8px; }
   .x { position: absolute; top: 10px; right: 10px; }
